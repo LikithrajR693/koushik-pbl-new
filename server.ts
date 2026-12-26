@@ -166,7 +166,7 @@ Strict honesty rule: Do NOT invent prices or pretend an old report is from today
 
     try {
       const result = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-3.5-flash-lite',
         contents: prompt,
         config: {
           systemInstruction: 'Use Google Search. Summarize real reported retail prices with explicit units, locations and dates. Never invent live prices.',
@@ -201,7 +201,7 @@ Strict honesty rule: Do NOT invent prices or pretend an old report is from today
       const status = isQuota ? 429 : isAuth ? 403 : 502;
       res.status(status).json({
         error: isQuota
-          ? 'Search quota limit reached. Check your API billing tier in Settings > Secrets or retry later.'
+          ? 'Live search is unavailable under the current Gemini quota. Try again later. Your saved inventory is unaffected.'
           : isAuth
             ? 'API key verification failed. Check GEMINI_API_KEY in Settings > Secrets.'
             : 'Unable to retrieve live market prices right now. Please try again in a moment.',
