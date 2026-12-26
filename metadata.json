@@ -1,0 +1,6 @@
+{
+  "name": "SmartStock 2.0",
+  "description": "Multi-shop retail inventory, festival and seasonal intelligence, location-based market comparison, budget-aware CAPI procurement, and chronological demand forecasting platform.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
