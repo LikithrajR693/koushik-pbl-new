@@ -225,14 +225,14 @@ export function MarketsView({
         }
       />
 
-      {/* Live AI web-grounded daily price updates */}
+      {/* Published daily commodity prices */}
       <LiveMarketPricesPanel key={shop.id} shop={shop} products={products} />
 
       {/* Explicit data-provenance notice for offline mandi comparison table below */}
       <Surface className="px-5 py-3.5 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <p className="text-xs text-slate-700 leading-relaxed">
           <span className="font-semibold text-slate-900">Offline reference table:</span>{' '}
-          The regional mandi comparison table below uses illustrative local reference sheets for offline demonstration. Use <span className="font-medium">Daily Internet Market Price Updates</span> above for live web-grounded price checks, or log real field quotes directly.
+          The regional mandi comparison table below uses illustrative local reference sheets for offline demonstration. Use <span className="font-medium">Daily market prices</span> above for dated national averages, or log real field quotes directly.
         </p>
         {canEdit && (
           <Button

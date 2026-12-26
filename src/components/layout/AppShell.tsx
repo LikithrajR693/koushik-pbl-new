@@ -85,6 +85,7 @@ export function AppShell({
   onSelectRole,
   unreadCount,
   currentUser,
+  persistence,
   onSignOut,
   children,
 }: {
@@ -97,6 +98,7 @@ export function AppShell({
   onSelectRole: (role: UserRole) => void;
   unreadCount: number;
   currentUser: AuthSession;
+  persistence: string;
   onSignOut: () => void;
   children: React.ReactNode;
 }) {
@@ -177,6 +179,7 @@ export function AppShell({
           <p className="text-[11px] text-slate-500 truncate">
             {currentUser.email} · {activeRole}
           </p>
+          <p role="status" className="text-xs text-teal-800 mt-1">{persistence}</p>
         </div>
         <button
           onClick={onSignOut}

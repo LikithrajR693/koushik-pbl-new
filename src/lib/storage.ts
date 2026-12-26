@@ -30,8 +30,12 @@ function attachMissingBarcodes(state: SmartStockState): SmartStockState {
   };
 }
 
+export function freshWorkspace() {
+  return attachMissingBarcodes(createInitialSeedState());
+}
+
 export function loadWorkspaceState(): SmartStockState {
-  const seed = attachMissingBarcodes(createInitialSeedState());
+  const seed = freshWorkspace();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
@@ -60,16 +64,11 @@ export function loadWorkspaceState(): SmartStockState {
   }
 }
 
-export function saveWorkspaceState(state: SmartStockState): void {
+export function saveWorkspaceState(state: SmartStockState): boolean {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // Ignore storage quota errors gracefully in restricted sandboxes
+    return false;
   }
-}
-
-export function resetWorkspaceState(): SmartStockState {
-  const fresh = attachMissingBarcodes(createInitialSeedState());
-  saveWorkspaceState(fresh);
-  return fresh;
 }

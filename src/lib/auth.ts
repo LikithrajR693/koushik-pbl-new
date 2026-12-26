@@ -21,7 +21,8 @@ export interface AuthSession {
   name: string;
   role: UserRole;
   assignedShopId: string | 'all';
-  token: string;
+  token?: string;
+  cloud?: import('./workspace').CloudWorkspace;
   issuedAt: number;
   expiresAt: number;
 }
@@ -174,7 +175,7 @@ export function loadActiveSession(): AuthSession | null {
     const raw = window.localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const session = JSON.parse(raw) as AuthSession;
-    if (!session || !session.token || !session.expiresAt) return null;
+    if (!session || session.cloud || !session.token || !session.expiresAt) return null;
     if (Date.now() > session.expiresAt) {
       window.localStorage.removeItem(SESSION_KEY);
       return null;
@@ -193,7 +194,7 @@ export function clearActiveSession(): void {
   }
 }
 
-export async function signInWithEmail(
+export async function signInLocal(
   email: string,
   password: string
 ): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string }> {
@@ -222,51 +223,11 @@ export async function signInWithEmail(
 export async function signInAsDemo(
   email: string
 ): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string }> {
+  if (!DEMO_ACCOUNTS.some(d => d.email === email)) return {ok:false, error:'Unknown demo user.'};
   const accounts = await loadAccounts();
   const account = accounts.find((a) => a.email.toLowerCase() === email.toLowerCase());
   if (!account) {
     return { ok: false, error: 'Demo account unavailable.' };
   }
   return { ok: true, session: createSession(account) };
-}
-
-export async function registerLocalAccount(params: {
-  name: string;
-  email: string;
-  password: string;
-  role: UserRole;
-  assignedShopId: string | 'all';
-}): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string }> {
-  const cleanName = params.name.trim();
-  const normalizedEmail = params.email.trim().toLowerCase();
-  if (!cleanName || cleanName.length < 2) {
-    return { ok: false, error: 'Enter your full name.' };
-  }
-  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-    return { ok: false, error: 'Enter a valid email address.' };
-  }
-  if (!params.password || params.password.length < 6) {
-    return { ok: false, error: 'Password must be at least 6 characters.' };
-  }
-
-  const accounts = await loadAccounts();
-  if (accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
-    return { ok: false, error: 'An account with that email already exists.' };
-  }
-
-  const salt = generateSalt();
-  const passwordHash = await hashPassword(params.password, salt);
-  const newAccount: StoredAccount = {
-    id: uid('usr'),
-    name: cleanName,
-    email: normalizedEmail,
-    role: params.role,
-    assignedShopId: params.role === 'owner' ? 'all' : params.assignedShopId,
-    createdAt: new Date().toISOString(),
-    passwordSalt: salt,
-    passwordHash,
-  };
-
-  saveAccounts([...accounts, newAccount]);
-  return { ok: true, session: createSession(newAccount) };
 }

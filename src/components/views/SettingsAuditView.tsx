@@ -22,7 +22,7 @@ const REGIONS: RegionName[] = [
   'Maharashtra',
 ];
 
-const AUDIT_ITEMS: { area: string; status: 'Implemented Locally' | 'Reference Data Only' | 'External Runtime N/A'; note: string }[] = [
+const AUDIT_ITEMS: { area: string; status: 'Implemented Locally' | 'Reference Data Only' | 'Available'; note: string }[] = [
   {
     area: 'Phase 1 — Festival & Seasonal Intelligence',
     status: 'Implemented Locally',
@@ -31,7 +31,7 @@ const AUDIT_ITEMS: { area: string; status: 'Implemented Locally' | 'Reference Da
   {
     area: 'Phase 2 — Location-Based Market Intelligence',
     status: 'Implemented Locally',
-    note: 'Includes live internet-grounded daily market price updates via server-side Gemini Search grounding with clickable source citations, alongside shop coordinates, Haversine proximity plot, stale-price exclusion, and offline reference sheets.',
+    note: 'Daily national commodity prices with report dates and source links, shop coordinates, nearby markets and stale-price checks.',
   },
   {
     area: 'Phase 3 — CAPI Intelligent Procurement',
@@ -49,9 +49,9 @@ const AUDIT_ITEMS: { area: string; status: 'Implemented Locally' | 'Reference Da
     note: 'Daily/Weekly/Monthly/Custom range reports, payment breakdown, supplier aggregates, historical COGS vs inventory valuation separation, print CSS, and formula-injection-sanitized CSV download.',
   },
   {
-    area: 'Phases 6–8 — JavaFX / Spring Boot / MySQL / FastAPI',
-    status: 'External Runtime N/A',
-    note: 'This web workspace runs standalone in React with localStorage persistence. Desktop JavaFX, Spring Boot Flyway migrations, MySQL, and Python FastAPI require your local Git repository runtime.',
+    area: 'Account and workspace storage',
+    status: 'Available',
+    note: 'Firebase Authentication and Firestore sync each registered account across devices. Local demo data stays in this browser.',
   },
 ];
 
@@ -68,7 +68,7 @@ export function SettingsAuditView({
   role: UserRole;
   onUpdateShop: (patch: Partial<Shop>) => void;
   onCreateShop: (newShop: Shop) => void;
-  onResetWorkspace: () => void;
+  onResetWorkspace?: () => void;
 }) {
   const [name, setName] = useState(shop.name);
   const [ownerName, setOwnerName] = useState(shop.ownerName);
@@ -143,7 +143,7 @@ export function SettingsAuditView({
       ownerName: 'Store Owner',
       phone: '',
       gstNumber: 'UNREGISTERED',
-      dataOriginNote: 'User-created isolated shop stored locally in browser.',
+      dataOriginNote: 'User-created isolated shop saved in this workspace.',
     };
     onCreateShop(created);
     setNewShopOpen(false);
@@ -159,12 +159,12 @@ export function SettingsAuditView({
       <PageIntro
         meta={`Phases 6, 7 & 9 · ${shops.length} isolated shop(s) · Active role: ${role}`}
         title="Shop Settings & Release Audit"
-        subtitle="Manage shop profile settings persisted in local browser storage, create additional isolated shops for multi-tenant testing, and review implementation status honestly."
+        subtitle="Manage shop profiles and review the features available in this workspace."
         actions={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setResetConfirmOpen(true)}>
+            {onResetWorkspace && <Button variant="secondary" size="sm" onClick={() => setResetConfirmOpen(true)}>
               <RotateCcw className="w-3.5 h-3.5" /> Reset Demo Data
-            </Button>
+            </Button>}
             {canEdit && (
               <Button variant="primary" size="sm" onClick={() => setNewShopOpen(true)}>
                 <Plus className="w-3.5 h-3.5" /> Create Shop
@@ -228,7 +228,7 @@ export function SettingsAuditView({
             Implementation Scope & Known Limitations
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Transparent separation between verified browser-side modules and external repository services not hosted inside this workspace.
+            See how each feature uses your workspace data and where your changes are saved.
           </p>
         </div>
         <div className="divide-y divide-slate-100">
@@ -335,7 +335,7 @@ export function SettingsAuditView({
               variant="danger"
               onClick={() => {
                 setResetConfirmOpen(false);
-                onResetWorkspace();
+                onResetWorkspace?.();
               }}
             >
               Reset Everything

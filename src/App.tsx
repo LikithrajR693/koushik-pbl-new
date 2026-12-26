@@ -22,9 +22,10 @@ import {
   loadActiveSession,
   type AuthSession,
 } from './lib/auth';
-import { loadWorkspaceState, resetWorkspaceState, saveWorkspaceState } from './lib/storage';
+import type { SyncStatus } from './lib/workspace';
+import { loadWorkspaceState, freshWorkspace, saveWorkspaceState } from './lib/storage';
 import { analyzeFestivalsForShop, MARKET_STALE_DAYS_THRESHOLD } from './lib/engines';
-import { addDays, daysBetween, uid } from './lib/utils';
+import { addDays, daysBetween, uid, toIsoDate } from './lib/utils';
 import { AppShell } from './components/layout/AppShell';
 import { LoginView } from './components/views/LoginView';
 import { Toast } from './components/ui/Primitives';
@@ -41,37 +42,108 @@ import { ReportsView } from './components/views/ReportsView';
 import { NotificationsView } from './components/views/NotificationsView';
 import { SettingsAuditView } from './components/views/SettingsAuditView';
 
+const hasCloud = () => {
+  try { return !!sessionStorage.getItem('smartstock-cloud-until'); }
+  catch { return false; }
+};
+
 export default function App() {
-  const [session, setSession] = useState<AuthSession | null>(() => loadActiveSession());
-  const [state, setState] = useState<SmartStockState>(() => loadWorkspaceState());
-  const [activeSection, setActiveSection] = useState<NavSection>(() => {
-    const initial = loadActiveSession();
-    return initial?.role === 'cashier' ? 'billing' : 'overview';
-  });
-  const [toast, setToast] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(() => hasCloud() ? null : loadActiveSession());
+  const [starting, setStarting] = useState(hasCloud);
+  const [failed, setFailed] = useState(false);
+  const [shops] = useState(() => freshWorkspace().shops);
 
   useEffect(() => {
-    saveWorkspaceState(state);
-  }, [state]);
+    if (!starting) return;
+    let cancelled = false;
+    import('./lib/cloud').then(m => m.restoreCloud()).then(user => {
+      if (!cancelled) setSession(user);
+    }).catch(() => { if (!cancelled) setFailed(true); })
+      .finally(() => { if (!cancelled) setStarting(false); });
+    return () => {cancelled=true};
+  },[starting]);
 
-  const handleAuthenticated = (newSession: AuthSession) => {
-    setSession(newSession);
-    setState((prev) => ({
-      ...prev,
-      activeRole: newSession.role,
-      activeShopId:
-        newSession.assignedShopId !== 'all'
-          ? newSession.assignedShopId
-          : prev.activeShopId,
-    }));
-    setActiveSection(newSession.role === 'cashier' ? 'billing' : 'overview');
-    setToast({ message: `Signed in as ${newSession.name}`, tone: 'success' });
-  };
+  const signOut = useCallback(() => {
+    clearActiveSession();
+    if (session?.cloud || hasCloud()) {
+      try { sessionStorage.removeItem('smartstock-cloud-until'); } catch {}
+      void import('./lib/cloud').then(m=>m.leaveCloud()).catch(()=>{});
+    }
+    setSession(null);
+    setFailed(false);
+  },[session]);
+
+  if (starting) return <p role="status" className="p-8 text-teal-900">Opening your workspace…</p>;
+  if (failed) return <main className="mx-auto max-w-md p-8 space-y-4">
+    <p role="alert">Could not load your cloud data. Check your connection and try again.</p>
+    <button className="mr-5 underline" onClick={()=>location.reload()}>Retry</button>
+    <button className="underline" onClick={signOut}>Sign out</button>
+  </main>;
+  if (!session) return <LoginView shops={shops} onAuthenticated={setSession} />;
+  return <Workspace key={session.userId} session={session} closeSession={signOut} />;
+}
+
+function Workspace({session,closeSession}:{session:AuthSession; closeSession:()=>void}) {
+  const cloud = session.cloud;
+  const [stored, setState] = useState<SmartStockState>(() => {
+    if (cloud) return cloud.initial;
+    const local = loadWorkspaceState();
+    return {...local,activeRole:session.role,
+      activeShopId:session.assignedShopId==='all' ? local.activeShopId : session.assignedShopId};
+  });
+  // Keep reporting dates current, without saving a new revision when a device merely opens the app.
+  const [today, setToday] = useState(() => toIsoDate(new Date()));
+  useEffect(() => {
+    const refresh = () => setToday(toIsoDate(new Date()));
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+    };
+  },[]);
+  const state = useMemo(()=>({...stored, referenceDate:today}),[stored,today]);
+  const [activeSection, setActiveSection] = useState<NavSection>(session.role==='cashier'?'billing':'overview');
+  const [toast, setToast] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
+  const [sync, setSync] = useState<SyncStatus>('saved');
+
+  useEffect(() => cloud?.subscribe(setSync, remote => {
+    setState(remote);
+    setToast({message:'Workspace updated from another session.', tone:'info'});
+  }),[cloud]);
+
+  useEffect(() => {
+    if (cloud) cloud.save(stored);
+    else setSync(saveWorkspaceState(state) ? 'saved' : 'error');
+  },[cloud,stored,state]);
+
+  useEffect(() => {
+    const unload = (event: BeforeUnloadEvent) => {
+      if (cloud?.dirty() || (!cloud && sync === 'error')) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener('beforeunload',unload);
+    return () => window.removeEventListener('beforeunload',unload);
+  },[cloud,sync]);
+
+  useEffect(() => {
+    const expiry = window.setTimeout(closeSession,Math.max(0,session.expiresAt-Date.now()));
+    return () => clearTimeout(expiry);
+  },[session,closeSession]);
 
   const handleSignOut = () => {
-    clearActiveSession();
-    setSession(null);
-    setToast({ message: 'Signed out cleanly', tone: 'info' });
+    if ((cloud?.dirty() || (!cloud && sync === 'error')) &&
+      !window.confirm('Changes have not been saved. Sign out and discard them?')) return;
+    closeSession();
+  };
+  const backup = () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(state)], {type:'application/json'}));
+    link.download = 'smartstock-workspace.json';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   };
 
   const notify = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'success') => {
@@ -277,7 +349,7 @@ export default function App() {
       ...prev,
       products: prev.products.map((p) =>
         p.id === productId
-          ? { ...p, dailySales: sorted, historySource: 'user-csv', lastUpdated: prev.referenceDate }
+          ? { ...p, dailySales: sorted, historySource: 'user-csv', lastUpdated: state.referenceDate }
           : p
       ),
     }));
@@ -337,7 +409,7 @@ export default function App() {
       return {
         ...prev,
         products: prev.products.map((p) =>
-          p.id === productId ? { ...p, currentStock: nextBal, lastUpdated: prev.referenceDate } : p
+          p.id === productId ? { ...p, currentStock: nextBal, lastUpdated: state.referenceDate } : p
         ),
         stockMovements: [mov, ...prev.stockMovements],
       };
@@ -457,7 +529,7 @@ export default function App() {
           createdAt: nowIso,
           actorRole: prev.activeRole,
         });
-        return { ...p, currentStock: nextBal, lastUpdated: prev.referenceDate };
+        return { ...p, currentStock: nextBal, lastUpdated: state.referenceDate };
       });
 
       const updatedPO: PurchaseOrder = {
@@ -500,8 +572,14 @@ export default function App() {
     items: { productId: string; qty: number }[];
   }): Invoice | null => {
     const nowIso = new Date().toISOString();
-    const today = state.referenceDate;
+    const today = toIsoDate(new Date());
 
+    if (!payload.items.length || new Set(payload.items.map(i => i.productId)).size !== payload.items.length
+      || payload.items.some(item => !Number.isFinite(item.qty) || item.qty <= 0)
+      || !Number.isFinite(payload.discountAmount) || !Number.isFinite(payload.taxRate)) {
+      notify('Check the items, quantities, discount and tax before billing.', 'error');
+      return null;
+    }
     // Validate stock availability before mutating
     for (const item of payload.items) {
       const p = state.products.find((x) => x.id === item.productId && x.shopId === activeShop.id);
@@ -723,7 +801,7 @@ export default function App() {
       ...prev,
       shops: prev.shops.map((s) => (s.id === activeShop.id ? { ...s, ...patch } : s)),
     }));
-    notify('Shop settings saved to local storage');
+    notify('Shop settings updated');
   };
 
   const handleCreateShop = (newShop: Shop) => {
@@ -737,24 +815,12 @@ export default function App() {
   };
 
   const handleResetWorkspace = () => {
-    const fresh = resetWorkspaceState();
+    if (cloud) return;
+    const fresh = freshWorkspace();
     setState(fresh);
     setActiveSection('overview');
     notify('Demo workspace restored to initial baseline', 'info');
   };
-
-  if (!session) {
-    return (
-      <>
-        <LoginView shops={state.shops} onAuthenticated={handleAuthenticated} />
-        <Toast
-          message={toast?.message || null}
-          tone={toast?.tone}
-          onDismiss={() => setToast(null)}
-        />
-      </>
-    );
-  }
 
   return (
     <>
@@ -768,8 +834,22 @@ export default function App() {
         onSelectRole={handleSelectRole}
         unreadCount={unreadCount}
         currentUser={session}
+        persistence={sync === 'saved' ? (cloud ? 'Cloud synced' : 'This browser only') :
+          sync === 'saving' ? 'Saving…' : 'Check sync status'}
         onSignOut={handleSignOut}
       >
+        {sync !== 'saved' && sync !== 'saving' && (
+          <div role="alert" className="mb-4 bg-amber-50 border border-amber-300 rounded p-3 text-sm text-amber-950 space-y-2">
+            <p>{sync === 'conflict' ? 'Another device changed this workspace. Your edits were not saved. Download your work before reloading.'
+              : sync === 'offline' ? 'Disconnected. Keep this tab open to sync pending edits when you reconnect.'
+              : sync === 'full' ? 'Workspace storage limit reached. Download a backup before continuing.'
+              : 'Storage unavailable. Changes may be unsaved. Keep this tab open.'}</p>
+            <button className="underline mr-4" onClick={backup}>Download backup</button>
+            {sync === 'conflict' ? <button className="underline" onClick={()=>location.reload()}>Reload cloud data</button>
+              : <button className="underline" onClick={()=>cloud ? cloud.retry() : setSync(saveWorkspaceState(state) ? 'saved':'error')}>Retry</button>}
+          </div>
+        )}
+        <React.Fragment key={activeShop.id}>
         {activeSection === 'overview' && (
           <OverviewView
             shop={activeShop}
@@ -912,9 +992,10 @@ export default function App() {
             role={effectiveRole}
             onUpdateShop={handleUpdateShop}
             onCreateShop={handleCreateShop}
-            onResetWorkspace={handleResetWorkspace}
+            onResetWorkspace={cloud ? undefined : handleResetWorkspace}
           />
         )}
+        </React.Fragment>
       </AppShell>
 
       <Toast

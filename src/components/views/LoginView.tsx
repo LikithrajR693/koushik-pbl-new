@@ -3,9 +3,8 @@ import { Eye, EyeOff } from 'lucide-react';
 import type { Shop, UserRole } from '../../types/domain';
 import {
   DEMO_ACCOUNTS,
-  registerLocalAccount,
   signInAsDemo,
-  signInWithEmail,
+  signInLocal,
   type AuthSession,
 } from '../../lib/auth';
 import { Button, FieldLabel, Input, Select, StatusText } from '../ui/Primitives';
@@ -19,9 +18,11 @@ export function LoginView({
 }) {
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('owner@smartstock.local');
+  const [email, setEmail] = useState('');
+  const [local, setLocal] = useState(false);
+  const [notice, setNotice] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>('manager');
+  const [role, setRole] = useState<UserRole>('owner');
   const [shopId, setShopId] = useState(shops[0]?.id || '');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -32,21 +33,23 @@ export function LoginView({
     setError('');
     setSubmitting(true);
     try {
-      const res =
-        mode === 'signin'
-          ? await signInWithEmail(email, password)
-          : await registerLocalAccount({
-              name,
-              email,
-              password,
-              role,
-              assignedShopId: role === 'owner' ? 'all' : shopId,
-            });
+      setNotice('');
+      const register = mode === 'register';
+      if (register && (name.trim().length < 2 || name.trim().length > 120)) {
+        setError('Enter a name of 2 to 120 characters.');
+        return;
+      }
+      const res = !register && (local || email.trim().toLowerCase().endsWith('@smartstock.local'))
+        ? await signInLocal(email, password)
+        : await (await import('../../lib/cloud')).authenticate(email,password,
+          register ? {name:name.trim(),role,shop:role === 'owner' ? 'all' : shopId} : undefined);
       if (!res.ok) {
         setError(res.error);
       } else {
         onAuthenticated(res.session);
       }
+    } catch {
+      setError('Unable to connect. Check your connection and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +102,7 @@ export function LoginView({
               <p className="font-mono text-lg font-semibold text-white tabular-nums">
                 {shops.length}
               </p>
-              <p className="text-emerald-100/80 mt-0.5">Active shops</p>
+              <p className="text-emerald-100/80 mt-0.5">Sample shops</p>
             </div>
             <div>
               <p className="font-mono text-lg font-semibold text-white tabular-nums">
@@ -117,7 +120,7 @@ export function LoginView({
         </div>
 
         <p className="text-xs text-emerald-100/75 leading-relaxed">
-          Local browser session using salted SHA-256 credentials stored in this device’s browser storage. No external server credentials are sent.
+          Registered accounts sync a private workspace across devices with Firebase. Demo accounts and older local accounts keep their data on this browser.
         </p>
       </div>
 
@@ -133,7 +136,7 @@ export function LoginView({
                 <p className="text-xs text-slate-500 mt-0.5">
                   {mode === 'signin'
                     ? 'Enter your credentials to open your workspace.'
-                    : 'Register a local staff or owner account.'}
+                    : 'Create a private workspace with sample data. Roles control the view in your own workspace.'}
                 </p>
               </div>
               <div className="flex items-center p-1 bg-slate-100 rounded-md border border-slate-200 shrink-0">
@@ -155,6 +158,8 @@ export function LoginView({
                   type="button"
                   onClick={() => {
                     setMode('register');
+                    setLocal(false);
+                    setNotice('');
                     setError('');
                     setEmail('');
                     setPassword('');
@@ -269,6 +274,30 @@ export function LoginView({
                 </div>
               )}
 
+              {mode === 'signin' && (
+                <div className="space-y-2 text-xs">
+                  <label className="flex items-center gap-2 text-slate-600">
+                    <input type="checkbox" checked={local} onChange={e => {
+                      setLocal(e.target.checked); setNotice(''); setError('');
+                    }} />
+                    Use an older browser-only account
+                  </label>
+                  {!local && <button type="button" className="font-medium text-teal-800 hover:underline"
+                    disabled={submitting} onClick={async () => {
+                      setNotice(''); setError('');
+                      if (!email.trim() || !email.includes('@') || email.endsWith('.local')) {
+                        setError('Enter your registered email address first.'); return;
+                      }
+                      setSubmitting(true);
+                      try {
+                        await (await import('../../lib/cloud')).resetPassword(email);
+                        setNotice('If this address is registered, check your inbox for a reset link.');
+                      } catch { setError('Could not request a reset. Check your email address and try later.'); }
+                      finally { setSubmitting(false); }
+                    }}>Forgot password?</button>}
+                  {notice && <p role="status" className="text-teal-800">{notice}</p>}
+                </div>
+              )}
               <Button
                 type="submit"
                 variant="primary"
@@ -313,7 +342,7 @@ export function LoginView({
                   ))}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-2">
-                  You can also register your own email and password above.
+                  Choose Register for a separate account that syncs across devices.
                 </p>
               </div>
             )}

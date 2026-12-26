@@ -153,6 +153,10 @@ export function LiveMarketPricesPanel({
           customQuery: q || undefined,
         }),
       });
+      if (!response.headers.get('content-type')?.includes('application/json')) {
+        setError('The price server is starting up. Wait a moment and try again.');
+        return;
+      }
       const data = await response.json();
       if (!response.ok) {
         setError(data?.error || 'Failed to retrieve live market updates.');

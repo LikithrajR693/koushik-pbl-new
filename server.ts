@@ -83,6 +83,21 @@ async function startServer() {
   });
   app.use(express.json({ limit: '64kb' }));
 
+  // Firebase Hosting publishes its public Web SDK settings at this path.
+  // Mirror those settings for the standalone Render origin, without secrets.
+  app.get('/__/firebase/init.json', async (_req, res) => {
+    try {
+      const response = await fetch('https://smart-stock-2.web.app/__/firebase/init.json',
+        {signal: AbortSignal.timeout(8000)});
+      if (!response.ok) throw new Error();
+      const {projectId, apiKey, appId, authDomain} = await response.json();
+      if (projectId !== 'smart-stock-2' || !apiKey) throw new Error();
+      res.set('Cache-Control', 'public, max-age=3600').json({projectId, apiKey, appId, authDomain});
+    } catch {
+      res.status(503).json({error: 'Firebase configuration unavailable.'});
+    }
+  });
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
