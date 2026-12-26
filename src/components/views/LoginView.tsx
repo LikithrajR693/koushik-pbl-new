@@ -44,7 +44,15 @@ export function LoginView({
         : await (await import('../../lib/cloud')).authenticate(email,password,
           register ? {name:name.trim(),role,shop:role === 'owner' ? 'all' : shopId} : undefined);
       if (!res.ok) {
-        setError(res.error);
+        if (register && /already has an account|already in use/i.test(res.error)) {
+          setMode('signin');
+          setLocal(false);
+          setPassword('');
+          setNotice('This email is already registered. Sign in below or reset the password if needed.');
+          setError('');
+        } else {
+          setError(res.error);
+        }
       } else {
         onAuthenticated(res.session);
       }
@@ -176,6 +184,14 @@ export function LoginView({
             </div>
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              {notice && (
+                <p
+                  role="status"
+                  className="text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded-md px-3 py-2.5"
+                >
+                  {notice}
+                </p>
+              )}
               {error && (
                 <p
                   role="alert"
