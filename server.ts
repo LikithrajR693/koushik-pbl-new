@@ -165,44 +165,26 @@ Provide a clear, practical briefing for the store owner (${shopName}):
 Strict honesty rule: Do NOT invent prices or pretend an old report is from today. Clearly state the report date or say "No current public quote found" when unavailable.`;
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: prompt,
-        system_instruction:
-          'You are a concise retail market analyst. Summarize only real information returned by Google Search with explicit units, locations, and report dates. Never fabricate live prices.',
-        tools: [{ type: 'google_search' }],
-        store: false,
+      const result = await ai.models.generateContent({
+        model: 'gemini-2.5-flash-lite',
+        contents: prompt,
+        config: {
+          systemInstruction: 'Use Google Search. Summarize real reported retail prices with explicit units, locations and dates. Never invent live prices.',
+          tools: [{ googleSearch: {} }],
+        },
       });
-
-      const reportText = (interaction.output_text || '').trim();
-      if (!reportText) {
-        res.status(502).json({
-          error: 'The market search service returned an empty response. Please try again.',
-        });
-        return;
-      }
-
-      // Extract grounded web citations safely
+      const reportText = result.text?.trim();
       const sourceMap = new Map<string, { url: string; title: string }>();
-      for (const step of interaction.steps ?? []) {
-        if (step.type === 'model_output') {
-          for (const block of step.content ?? []) {
-            if (block.type === 'text') {
-              for (const ann of block.annotations ?? []) {
-                if (ann.type === 'url_citation' && ann.url && isSafeExternalUrl(ann.url)) {
-                  if (!sourceMap.has(ann.url)) {
-                    sourceMap.set(ann.url, {
-                      url: ann.url,
-                      title: ann.title?.trim() || new URL(ann.url).hostname,
-                    });
-                  }
-                }
-              }
-            }
-          }
+      for (const chunk of result.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []) {
+        const url = chunk.web?.uri;
+        if (url && isSafeExternalUrl(url)) {
+          sourceMap.set(url, { url, title: chunk.web?.title?.trim() || new URL(url).hostname });
         }
       }
-
+      if (!reportText || !sourceMap.size) {
+        res.status(502).json({ error: 'No verifiable market report found. Try another product or location.' });
+        return;
+      }
       res.json({
         reportText,
         sources: Array.from(sourceMap.values()).slice(0, 12),
