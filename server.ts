@@ -62,6 +62,24 @@ interface MarketUpdatesBody {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  const hostingOrigins = new Set([
+    'https://smart-stock-2.web.app',
+    'https://smart-stock-2.firebaseapp.com',
+  ]);
+  app.use('/api', (req, res, next) => {
+    const origin = req.get('Origin');
+    res.vary('Origin');
+    if (origin && hostingOrigins.has(origin)) {
+      res.set('Access-Control-Allow-Origin', origin);
+      res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.set('Access-Control-Allow-Headers', 'Content-Type');
+      if (req.method === 'OPTIONS') {
+        res.sendStatus(204);
+        return;
+      }
+    }
+    next();
+  });
   app.use(express.json({ limit: '64kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {

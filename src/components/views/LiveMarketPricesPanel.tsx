@@ -176,7 +176,8 @@ export function LiveMarketPricesPanel({
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/market-updates', {
+      const apiOrigin = import.meta.env.VITE_API_ORIGIN || '';
+      const response = await fetch(`${apiOrigin}/api/market-updates`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
