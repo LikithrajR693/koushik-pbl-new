@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Check, Copy, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import type { Product, Shop } from '../../types/domain';
 import { formatDateTime } from '../../lib/utils';
@@ -15,26 +15,6 @@ interface LivePriceBriefing {
   fetchedAt: string;
   locationLabel: string;
   queryLabel: string;
-}
-
-const CACHE_KEY_PREFIX = 'smartstock_live_market_brief_';
-
-function loadCachedBrief(shopId: string): LivePriceBriefing | null {
-  try {
-    const raw = window.localStorage.getItem(`${CACHE_KEY_PREFIX}${shopId}`);
-    if (!raw) return null;
-    return JSON.parse(raw) as LivePriceBriefing;
-  } catch {
-    return null;
-  }
-}
-
-function saveCachedBrief(shopId: string, brief: LivePriceBriefing): void {
-  try {
-    window.localStorage.setItem(`${CACHE_KEY_PREFIX}${shopId}`, JSON.stringify(brief));
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 /**
@@ -103,19 +83,8 @@ export function LiveMarketPricesPanel({
   const [customQuery, setCustomQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [briefing, setBriefing] = useState<LivePriceBriefing | null>(() =>
-    loadCachedBrief(shop.id)
-  );
+  const [briefing, setBriefing] = useState<LivePriceBriefing | null>(null);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    const nextShopProducts = products.filter((p) => p.shopId === shop.id);
-    setSelectedSkus(nextShopProducts.slice(0, 5).map((p) => p.sku));
-    setBriefing(loadCachedBrief(shop.id));
-    setError('');
-    setCustomQuery('');
-    setCopied(false);
-  }, [shop.id]);
 
   const toggleSku = (sku: string) => {
     if (selectedSkus.includes(sku)) {
@@ -150,11 +119,6 @@ export function LiveMarketPricesPanel({
   const handleClearBriefing = () => {
     setBriefing(null);
     setCopied(false);
-    try {
-      window.localStorage.removeItem(`${CACHE_KEY_PREFIX}${shop.id}`);
-    } catch {
-      // Ignore storage errors
-    }
   };
 
   const fetchLivePrices = async (overrideQuery?: string) => {
@@ -164,8 +128,6 @@ export function LiveMarketPricesPanel({
       .slice(0, 8)
       .map((p) => ({
         name: p.name,
-        unit: p.unit,
-        currentCost: p.unitCost,
       }));
 
     if (!q && picked.length === 0) {
@@ -174,14 +136,17 @@ export function LiveMarketPricesPanel({
     }
 
     setLoading(true);
+    setBriefing(null);
+    setCopied(false);
     setError('');
     try {
-      const apiOrigin = import.meta.env.VITE_API_ORIGIN || '';
+      const apiOrigin = import.meta.env.VITE_API_ORIGIN ||
+        (['smart-stock-2.web.app', 'smart-stock-2.firebaseapp.com'].includes(location.hostname)
+          ? 'https://koushik-pbl-new.onrender.com' : '');
       const response = await fetch(`${apiOrigin}/api/market-updates`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          shopName: shop.name,
           city: shop.city,
           state: shop.state,
           products: q ? [] : picked,
@@ -201,7 +166,7 @@ export function LiveMarketPricesPanel({
         queryLabel: data.queryLabel || `${picked.length} products`,
       };
       setBriefing(nextBrief);
-      saveCachedBrief(shop.id, nextBrief);
+
     } catch {
       setError('Network error reaching the live market search service. Please retry.');
     } finally {
@@ -214,13 +179,13 @@ export function LiveMarketPricesPanel({
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-slate-200">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Web-grounded daily briefing · {shop.city}, {shop.state}
+            Price benchmarks · {shop.city}, {shop.state}
           </p>
           <h2 className="text-base font-semibold text-slate-900 mt-0.5">
-            Daily Internet Market Price Updates
+            Daily market prices
           </h2>
           <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
-            Searches live web reports and mandi bulletins for today’s wholesale and retail price trends, citing original public sources with report dates.
+            Check all-India retail and wholesale averages from the Department of Consumer Affairs. Prices cover commodity categories and may differ from local quotes or branded packs. Other searches depend on Gemini availability.
           </p>
         </div>
         <Button
@@ -230,7 +195,7 @@ export function LiveMarketPricesPanel({
           onClick={() => fetchLivePrices('')}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          {loading ? 'Searching Web...' : 'Check Selected SKUs'}
+          {loading ? 'Checking prices…' : 'Check Selected SKUs'}
         </Button>
       </div>
 
@@ -278,7 +243,7 @@ export function LiveMarketPricesPanel({
           <Input
             value={customQuery}
             onChange={(e) => setCustomQuery(e.target.value)}
-            placeholder={`Or search any commodity (e.g., "sunflower oil wholesale price ${shop.city} today")`}
+            placeholder={`Search a commodity, e.g. tomato, rice or sunflower oil`}
             className="pl-9"
           />
         </div>
@@ -315,7 +280,7 @@ export function LiveMarketPricesPanel({
               {briefing.locationLabel} · {formatDateTime(briefing.fetchedAt)}
             </span>
             <div className="flex items-center gap-3">
-              <StatusText tone="positive">Web-grounded</StatusText>
+              <StatusText tone="positive">Source linked</StatusText>
               <button
                 type="button"
                 onClick={handleCopyBriefing}

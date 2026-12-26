@@ -226,7 +226,7 @@ export function MarketsView({
       />
 
       {/* Live AI web-grounded daily price updates */}
-      <LiveMarketPricesPanel shop={shop} products={products} />
+      <LiveMarketPricesPanel key={shop.id} shop={shop} products={products} />
 
       {/* Explicit data-provenance notice for offline mandi comparison table below */}
       <Surface className="px-5 py-3.5 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
